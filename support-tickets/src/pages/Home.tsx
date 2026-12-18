@@ -2,10 +2,7 @@
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import supabase from "../lib/supabaseClient";
-import {
-  triageTicket,
-  TICKET_STATUS,
-} from "../lib/triage";
+import { triageTicket } from "../lib/triage";
 
 type FormState = {
   name: string;
@@ -24,6 +21,9 @@ type FormErrors = {
 type SubmittedTicket = {
   id: string;
   subject: string;
+  category: string;
+  priority: string;
+  triageFailed: boolean;
 };
 
 const initialForm: FormState = {
@@ -41,7 +41,6 @@ function Home() {
   const [submitted, setSubmitted] =
     useState<SubmittedTicket | null>(null);
 
-  // Prevent duplicate submissions.
   const submittingRef = useRef(false);
 
   function setField(field: keyof FormState, value: string) {
@@ -58,7 +57,6 @@ function Home() {
     setSubmitError("");
   }
 
-  // Validate all form fields.
   function validateForm(): FormErrors {
     const newErrors: FormErrors = {};
 
@@ -99,13 +97,7 @@ function Home() {
     setSubmitError("");
 
     try {
-      // Step 1: Get the AI triage decision.
-      const triage = await triageTicket(
-        form.subject.trim(),
-        form.description.trim()
-      );
-
-      // Step 2: Insert the ticket into Supabase.
+      // Step 1: Save the ticket with safe default values.
       const { data: ticket, error: ticketError } = await supabase
         .from("tickets")
         .insert({
@@ -113,9 +105,9 @@ function Home() {
           customer_email: form.email.trim().toLowerCase(),
           subject: form.subject.trim(),
           description: form.description.trim(),
-          category: triage.category,
-          priority: triage.priority,
-          status: TICKET_STATUS.OPEN,
+          category: "other",
+          priority: "medium",
+          status: "open",
         })
         .select("id, subject")
         .single();
@@ -137,26 +129,44 @@ function Home() {
         return;
       }
 
-      // Step 3: Insert the AI log using the ticket ID.
-      const { error: logError } = await supabase
-        .from("ai_logs")
-        .insert({
-          ticket_id: ticket.id,
-          ai_category: triage.category,
-          ai_priority: triage.priority,
-          ai_reasoning: triage.reasoning,
-        });
+      // Step 2: Run AI triage.
+      let triageFailed = false;
 
-      // The ticket is already saved, so continue to confirmation
-      // even if the AI log insert fails.
-      if (logError) {
-        console.error("AI log insert failed:", logError);
+      try {
+        await triageTicket(ticket.id);
+      } catch (err) {
+        console.error("AI triage failed, ticket saved", err);
+        triageFailed = true;
       }
 
-      // Step 4: Show confirmation and reset the form.
+      // Step 3: Fetch the latest ticket decision.
+      let category = "other";
+      let priority = "medium";
+
+      if (!triageFailed) {
+        const { data: updatedTicket, error: fetchError } =
+          await supabase
+            .from("tickets")
+            .select("category, priority")
+            .eq("id", ticket.id)
+            .single();
+
+        if (fetchError || !updatedTicket) {
+          console.error("Could not fetch triage decision:", fetchError);
+          triageFailed = true;
+        } else {
+          category = updatedTicket.category;
+          priority = updatedTicket.priority;
+        }
+      }
+
+      // Step 4: Show confirmation.
       setSubmitted({
         id: ticket.id,
         subject: ticket.subject,
+        category,
+        priority,
+        triageFailed,
       });
 
       setForm(initialForm);
@@ -208,10 +218,35 @@ function Home() {
             {submitted.subject}
           </p>
 
-          <p className="mt-4 text-sm leading-6 text-slate-400">
-            Our AI is reviewing your ticket - you will see its
-            category and priority on the confirmation shortly.
-          </p>
+          {submitted.triageFailed ? (
+            <p className="mt-4 text-sm leading-6 text-slate-400">
+              Your ticket is saved. Our AI will finish reviewing it shortly.
+            </p>
+          ) : (
+            <div className="mt-5 rounded-lg border border-slate-700 bg-slate-800 p-4">
+              <p className="text-sm text-slate-300">
+                Our AI read your ticket:
+              </p>
+
+              <p className="mt-2 text-lg font-semibold capitalize text-white">
+                {submitted.category} - {submitted.priority} priority
+              </p>
+
+              <span
+                className={`mt-3 inline-block rounded-full px-4 py-1 text-sm font-semibold capitalize ${
+                  submitted.priority === "urgent"
+                    ? "bg-red-500/20 text-red-400"
+                    : submitted.priority === "high"
+                    ? "bg-orange-500/20 text-orange-400"
+                    : submitted.priority === "medium"
+                    ? "bg-yellow-500/20 text-yellow-400"
+                    : "bg-green-500/20 text-green-400"
+                }`}
+              >
+                {submitted.priority} priority
+              </span>
+            </div>
+          )}
 
           <button
             type="button"
@@ -232,7 +267,6 @@ function Home() {
             Submit a Ticket
           </h2>
 
-          {/* Submission Error */}
           {submitError && (
             <div
               role="alert"
@@ -243,7 +277,6 @@ function Home() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-5">
-            {/* Name and Email */}
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label
@@ -257,9 +290,7 @@ function Home() {
                   id="customer-name"
                   type="text"
                   value={form.name}
-                  onChange={(e) =>
-                    setField("name", e.target.value)
-                  }
+                  onChange={(e) => setField("name", e.target.value)}
                   placeholder="Enter your name"
                   autoComplete="name"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
@@ -285,9 +316,7 @@ function Home() {
                   id="customer-email"
                   type="email"
                   value={form.email}
-                  onChange={(e) =>
-                    setField("email", e.target.value)
-                  }
+                  onChange={(e) => setField("email", e.target.value)}
                   placeholder="Enter your email"
                   autoComplete="email"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
@@ -302,7 +331,6 @@ function Home() {
               </div>
             </div>
 
-            {/* Subject */}
             <div>
               <label
                 htmlFor="ticket-subject"
@@ -315,9 +343,7 @@ function Home() {
                 id="ticket-subject"
                 type="text"
                 value={form.subject}
-                onChange={(e) =>
-                  setField("subject", e.target.value)
-                }
+                onChange={(e) => setField("subject", e.target.value)}
                 placeholder="What do you need help with?"
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
                 aria-invalid={Boolean(errors.subject)}
@@ -330,7 +356,6 @@ function Home() {
               )}
             </div>
 
-            {/* Description */}
             <div>
               <label
                 htmlFor="ticket-description"
@@ -343,9 +368,7 @@ function Home() {
                 id="ticket-description"
                 rows={6}
                 value={form.description}
-                onChange={(e) =>
-                  setField("description", e.target.value)
-                }
+                onChange={(e) => setField("description", e.target.value)}
                 placeholder="Describe your issue in detail..."
                 className="w-full resize-y rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
                 aria-invalid={Boolean(errors.description)}
@@ -362,12 +385,9 @@ function Home() {
                   The more detail you give, the better the AI can triage.
                 </span>
 
-                <span>
-                  {form.description.length} characters
-                </span>
+                <span>{form.description.length} characters</span>
               </div>
 
-              {/* Long Description Warning */}
               {form.description.length > 5000 && (
                 <p className="mt-2 text-sm text-amber-400">
                   Very long description - consider summarizing.
@@ -375,7 +395,6 @@ function Home() {
               )}
             </div>
 
-            {/* Submit Button */}
             <button
               type="submit"
               disabled={isSaving}

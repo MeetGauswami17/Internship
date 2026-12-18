@@ -1,36 +1,16 @@
 
-import type {
-  TicketCategory,
-  TicketPriority,
-} from "../types/database";
-
-export type TriageResult = {
-  category: TicketCategory;
-  priority: TicketPriority;
-  reasoning: string;
-};
-
-export const TICKET_CATEGORY = {
-  OTHER: "other" as TicketCategory,
-};
-
-export const TICKET_PRIORITY = {
-  MEDIUM: "medium" as TicketPriority,
-};
+import supabase from "./supabaseClient";
 
 export const TICKET_STATUS = {
-  OPEN: "open" as const,
-};
+  OPEN: "open",
+  IN_PROGRESS: "in_progress",
+  RESOLVED: "resolved",
+} as const;
 
-export async function triageTicket(
-  subject: string,
-  _description: string
-): Promise<TriageResult> {
-  console.log("AI triage will run for:", subject);
+export async function triageTicket(ticketId: string): Promise<void> {
+  const { error } = await supabase.functions.invoke("triage-ticket", {
+    body: { ticketId },
+  });
 
-  return {
-    category: TICKET_CATEGORY.OTHER,
-    priority: TICKET_PRIORITY.MEDIUM,
-    reasoning: "AI triage pending - placeholder decision.",
-  };
+  if (error) throw error;
 }
