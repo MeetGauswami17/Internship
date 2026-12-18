@@ -112,3 +112,9 @@ Add your signed-in navbar screenshot here:
 Email confirmation can be disabled in the Supabase development project to make testing easier. This allows a newly registered agent to receive an active session immediately without first confirming an email address.
 
 For production, enable email confirmation and configure the appropriate email provider and confirmation flow.
+
+### Supabase Edge Functions
+
+Run the triage-ticket function locally using:
+
+npx supabase functions serve triage-ticket
