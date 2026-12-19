@@ -2,9 +2,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import supabase from "../lib/supabaseClient";
-import type { AiLog, Ticket } from "../types/database";
+import { useAuth } from "../context/AuthContext";
+import type { AiLog, Ticket} from "../types/database";
 import PageHeader from "../components/ui/PageHeader";
 import AiReasoningPanel from "../components/tickets/AiReasoningPanel";
+import CommentThread, {
+  type CommentWithAgent,
+} from "../components/tickets/CommentThread";
 import {
   CATEGORY_COLORS,
   PRIORITY_COLORS,
@@ -54,10 +58,14 @@ function formatRelativeTime(dateString: string) {
 
 function TicketDetail() {
   const { id } = useParams<{ id: string }>();
+  const { agent } = useAuth();
 
   const [ticket, setTicket] = useState<Ticket | null>(null);
   const [aiLogs, setAiLogs] = useState<AiLog[]>([]);
+  const [comments, setComments] = useState<CommentWithAgent[]>([]);
   const [loading, setLoading] = useState(true);
+  const [commentsLoading, setCommentsLoading] = useState(true);
+  const [commentsError, setCommentsError] = useState("");
   const [error, setError] = useState("");
   const [triageError, setTriageError] = useState("");
   const [isRunningTriage, setIsRunningTriage] = useState(false);
@@ -102,6 +110,31 @@ function TicketDetail() {
     setNotFound(false);
   }, [id]);
 
+  const loadComments = useCallback(async () => {
+    if (!id) {
+      setCommentsError("Ticket ID is missing.");
+      setCommentsLoading(false);
+      return;
+    }
+
+    setCommentsLoading(true);
+    setCommentsError("");
+
+    const { data, error: fetchError } = await supabase
+      .from("ticket_comments")
+      .select("*, agents(name)")
+      .eq("ticket_id", id)
+      .order("created_at", { ascending: true });
+
+    if (fetchError) {
+      setCommentsError(fetchError.message);
+    } else {
+      setComments((data ?? []) as unknown as CommentWithAgent[]);
+    }
+
+    setCommentsLoading(false);
+  }, [id]);
+
   useEffect(() => {
     async function loadTicket() {
       setLoading(true);
@@ -109,9 +142,13 @@ function TicketDetail() {
       setNotFound(false);
       setTicket(null);
       setAiLogs([]);
+      setComments([]);
 
       try {
-        await fetchTicketAndLogs();
+        await Promise.all([
+          fetchTicketAndLogs(),
+          loadComments(),
+        ]);
       } catch (err) {
         setError(
           err instanceof Error ? err.message : "Unable to load ticket."
@@ -122,7 +159,7 @@ function TicketDetail() {
     }
 
     loadTicket();
-  }, [fetchTicketAndLogs]);
+  }, [fetchTicketAndLogs, loadComments]);
 
   async function runTriage() {
     if (!id || isRunningTriage) {
@@ -318,6 +355,16 @@ function TicketDetail() {
               </p>
             </div>
           </section>
+
+          {/* Comment thread */}
+          <CommentThread
+            ticketId={ticket.id}
+            comments={comments}
+            agent={agent}
+            loading={commentsLoading}
+            error={commentsError}
+            onCommentAdded={loadComments}
+          />
         </div>
       )}
     </div>
