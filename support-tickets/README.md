@@ -118,3 +118,17 @@ For production, enable email confirmation and configure the appropriate email pr
 Run the triage-ticket function locally using:
 
 npx supabase functions serve triage-ticket
+
+## URL-Driven Dashboard Filters
+
+The dashboard status and category filters are URL-driven and shareable.
+
+- Status filters are stored in the `status` query parameter.
+- Category filters are stored in the `category` query parameter.
+- Selecting All removes the corresponding parameter.
+- Refreshing or opening a shared URL restores the selected filters.
+- Browser back and forward navigation restores previous filter selections.
+
+Example:
+
+`/dashboard?status=open&category=billing`

@@ -1,5 +1,6 @@
 
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import supabase from "../lib/supabaseClient";
 import type {
   Ticket,
@@ -14,6 +15,24 @@ import {
   PRIORITY_ORDER,
 } from "../data/constants";
 
+function isStatusFilter(
+  value: string | null
+): value is TicketStatus {
+  return (
+    value !== null &&
+    (Object.values(TICKET_STATUS) as string[]).includes(value)
+  );
+}
+
+function isCategoryFilter(
+  value: string | null
+): value is TicketCategory {
+  return (
+    value !== null &&
+    (Object.keys(CATEGORY_COLORS) as string[]).includes(value)
+  );
+}
+
 function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
@@ -21,13 +40,20 @@ function Dashboard() {
   const [actionError, setActionError] = useState("");
 
   const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<
-    "all" | TicketStatus
-  >("all");
-  const [categoryFilter, setCategoryFilter] = useState<
-    "all" | TicketCategory
-  >("all");
 
+  // URL is the source of truth for status and category filters.
+  const [params, setParams] = useSearchParams();
+
+  const statusParam = params.get("status");
+  const categoryParam = params.get("category");
+
+  const statusFilter: "all" | TicketStatus =
+    isStatusFilter(statusParam) ? statusParam : "all";
+
+  const categoryFilter: "all" | TicketCategory =
+    isCategoryFilter(categoryParam) ? categoryParam : "all";
+
+  // Load tickets from Supabase.
   const loadTickets = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -51,6 +77,7 @@ function Dashboard() {
     loadTickets();
   }, [loadTickets]);
 
+  // Update ticket status in Supabase.
   async function changeTicketStatus(
     ticketId: string,
     status: TicketStatus
@@ -72,6 +99,33 @@ function Dashboard() {
     await loadTickets();
   }
 
+  // Update status in the URL.
+  function setStatusParam(next: "all" | TicketStatus) {
+    const nextParams = new URLSearchParams(params);
+
+    if (next === "all") {
+      nextParams.delete("status");
+    } else {
+      nextParams.set("status", next);
+    }
+
+    setParams(nextParams);
+  }
+
+  // Update category in the URL.
+  function setCategoryParam(next: "all" | TicketCategory) {
+    const nextParams = new URLSearchParams(params);
+
+    if (next === "all") {
+      nextParams.delete("category");
+    } else {
+      nextParams.set("category", next);
+    }
+
+    setParams(nextParams);
+  }
+
+  // Dynamic status counts.
   const statusCounts: Record<"all" | TicketStatus, number> = {
     all: tickets.length,
     open: tickets.filter(
@@ -95,6 +149,7 @@ function Dashboard() {
     CATEGORY_COLORS
   ) as TicketCategory[];
 
+  // Search first, then status, then category.
   const q = query.trim().toLowerCase();
 
   const visible = tickets
@@ -120,6 +175,7 @@ function Dashboard() {
         ticket.category === categoryFilter
     );
 
+  // Sort by priority, then oldest first.
   const sorted = [...visible].sort((a, b) => {
     const priorityDifference =
       PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority];
@@ -139,10 +195,10 @@ function Dashboard() {
     statusFilter !== "all" ||
     categoryFilter !== "all";
 
+  // Clear search and all URL parameters.
   function clearFilters() {
     setQuery("");
-    setStatusFilter("all");
-    setCategoryFilter("all");
+    setParams(new URLSearchParams());
   }
 
   function formatLabel(value: string) {
@@ -159,10 +215,9 @@ function Dashboard() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        title="Agent Dashboard"
-      />
+      <PageHeader title="Agent Dashboard" />
 
+      {/* Ticket count and refresh */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-sm text-slate-300">
@@ -189,6 +244,7 @@ function Dashboard() {
         </button>
       </div>
 
+      {/* Search and filters */}
       <div className="space-y-5 rounded-xl border border-slate-700 bg-slate-900 p-4">
         {/* Search */}
         <div>
@@ -246,7 +302,7 @@ function Dashboard() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setStatusFilter("all")}
+              onClick={() => setStatusParam("all")}
               className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${chipClass(
                 statusFilter === "all"
               )}`}
@@ -258,7 +314,7 @@ function Dashboard() {
               <button
                 key={status}
                 type="button"
-                onClick={() => setStatusFilter(status)}
+                onClick={() => setStatusParam(status)}
                 className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${chipClass(
                   statusFilter === status
                 )}`}
@@ -278,7 +334,7 @@ function Dashboard() {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setCategoryFilter("all")}
+              onClick={() => setCategoryParam("all")}
               className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${chipClass(
                 categoryFilter === "all"
               )}`}
@@ -290,7 +346,7 @@ function Dashboard() {
               <button
                 key={category}
                 type="button"
-                onClick={() => setCategoryFilter(category)}
+                onClick={() => setCategoryParam(category)}
                 className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${chipClass(
                   categoryFilter === category
                 )}`}
@@ -301,7 +357,7 @@ function Dashboard() {
           </div>
         </div>
 
-        {/* Clear filters */}
+        {/* Clear all */}
         {hasActiveFilters && (
           <div>
             <button
@@ -315,6 +371,7 @@ function Dashboard() {
         )}
       </div>
 
+      {/* Errors */}
       {actionError && (
         <div
           role="alert"
@@ -333,6 +390,7 @@ function Dashboard() {
         </div>
       )}
 
+      {/* Ticket table and empty states */}
       {loading ? (
         <div className="rounded-xl border border-slate-700 bg-slate-900 p-8 text-center text-sm text-slate-400">
           Loading tickets...
