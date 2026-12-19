@@ -5,6 +5,7 @@ import type { Ticket } from "../types/database";
 import PageHeader from "../components/ui/PageHeader";
 import TicketTable from "../components/tickets/TicketTable";
 import { TICKET_STATUS } from "../lib/triage";
+import { PRIORITY_ORDER } from "../data/constants";
 
 function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -41,6 +42,19 @@ function Dashboard() {
   const openCount = tickets.filter(
     (ticket) => ticket.status === TICKET_STATUS.OPEN
   ).length;
+
+  // Sort a copy to avoid mutating the React state array.
+  const sorted = [...tickets].sort((a, b) => {
+    const byPriority =
+      PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority];
+
+    if (byPriority !== 0) return byPriority;
+
+    return (
+      new Date(a.created_at).getTime() -
+      new Date(b.created_at).getTime()
+    );
+  });
 
   return (
     <div className="space-y-6">
@@ -84,6 +98,9 @@ function Dashboard() {
 
       <p className="text-sm text-slate-400">
         {tickets.length} tickets - {openCount} still open
+        <span className="ml-2 text-xs text-slate-500">
+          · Sorted by priority
+        </span>
       </p>
 
       {error && (
@@ -112,7 +129,7 @@ function Dashboard() {
           </p>
         </div>
       ) : (
-        <TicketTable tickets={tickets} />
+        <TicketTable tickets={sorted} />
       )}
     </div>
   );

@@ -52,3 +52,4 @@ export const CATEGORY_COLORS: Record<TicketCategory, string> = {
   account: "bg-teal-500/20 text-teal-400",
   other: "bg-slate-500/20 text-slate-400",
 }
+
