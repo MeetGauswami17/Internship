@@ -1,16 +1,31 @@
 
 import { useCallback, useEffect, useState } from "react";
 import supabase from "../lib/supabaseClient";
-import type { Ticket } from "../types/database";
+import type {
+  Ticket,
+  TicketStatus,
+  TicketCategory,
+} from "../types/database";
 import PageHeader from "../components/ui/PageHeader";
 import TicketTable from "../components/tickets/TicketTable";
 import { TICKET_STATUS } from "../lib/triage";
-import { PRIORITY_ORDER } from "../data/constants";
+import {
+  CATEGORY_COLORS,
+  PRIORITY_ORDER,
+} from "../data/constants";
 
 function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | TicketStatus
+  >("all");
+
+  const [categoryFilter, setCategoryFilter] = useState<
+    "all" | TicketCategory
+  >("all");
 
   const loadTickets = useCallback(async () => {
     setLoading(true);
@@ -39,12 +54,41 @@ function Dashboard() {
     void loadTickets();
   }, [loadTickets]);
 
-  const openCount = tickets.filter(
-    (ticket) => ticket.status === TICKET_STATUS.OPEN
-  ).length;
+  // Calculate status counts from the original ticket list.
+  const statusCounts: Record<"all" | TicketStatus, number> = {
+    all: tickets.length,
+    open: tickets.filter(
+      (ticket) => ticket.status === TICKET_STATUS.OPEN
+    ).length,
+    in_progress: tickets.filter(
+      (ticket) => ticket.status === TICKET_STATUS.IN_PROGRESS
+    ).length,
+    resolved: tickets.filter(
+      (ticket) => ticket.status === TICKET_STATUS.RESOLVED
+    ).length,
+  };
 
-  // Sort a copy to avoid mutating the React state array.
-  const sorted = [...tickets].sort((a, b) => {
+  // Generate filter options from existing constants.
+  const statusOptions = Object.values(TICKET_STATUS) as TicketStatus[];
+  const categoryOptions = Object.keys(
+    CATEGORY_COLORS
+  ) as TicketCategory[];
+
+  // Filter tickets before sorting.
+  const visible = tickets
+    .filter((ticket) =>
+      statusFilter === "all"
+        ? true
+        : ticket.status === statusFilter
+    )
+    .filter((ticket) =>
+      categoryFilter === "all"
+        ? true
+        : ticket.category === categoryFilter
+    );
+
+  // Sort a copy to preserve the original React state array.
+  const sorted = [...visible].sort((a, b) => {
     const byPriority =
       PRIORITY_ORDER[b.priority] - PRIORITY_ORDER[a.priority];
 
@@ -55,6 +99,26 @@ function Dashboard() {
       new Date(b.created_at).getTime()
     );
   });
+
+  const hasActiveFilters =
+    statusFilter !== "all" || categoryFilter !== "all";
+
+  const clearFilters = () => {
+    setStatusFilter("all");
+    setCategoryFilter("all");
+  };
+
+  const formatLabel = (value: string) =>
+    value.replace(/_/g, " ").replace(/\b\w/g, (letter) =>
+      letter.toUpperCase()
+    );
+
+  const chipClass = (active: boolean) =>
+    `rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+      active
+        ? "border-blue-500 bg-blue-500/20 text-blue-300"
+        : "border-slate-700 bg-slate-800 text-slate-400 hover:border-slate-500 hover:text-white"
+    }`;
 
   return (
     <div className="space-y-6">
@@ -97,11 +161,84 @@ function Dashboard() {
       </div>
 
       <p className="text-sm text-slate-400">
-        {tickets.length} tickets - {openCount} still open
+        {tickets.length} tickets - {sorted.length} shown
         <span className="ml-2 text-xs text-slate-500">
           · Sorted by priority
         </span>
       </p>
+
+      {/* Status and category filters */}
+      <div className="space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-4">
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Status
+          </p>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              aria-pressed={statusFilter === "all"}
+              onClick={() => setStatusFilter("all")}
+              className={chipClass(statusFilter === "all")}
+            >
+              All ({statusCounts.all})
+            </button>
+
+            {statusOptions.map((status) => (
+              <button
+                key={status}
+                type="button"
+                aria-pressed={statusFilter === status}
+                onClick={() => setStatusFilter(status)}
+                className={chipClass(statusFilter === status)}
+              >
+                {formatLabel(status)} ({statusCounts[status]})
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            Category
+          </p>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              aria-pressed={categoryFilter === "all"}
+              onClick={() => setCategoryFilter("all")}
+              className={chipClass(categoryFilter === "all")}
+            >
+              All
+            </button>
+
+            {categoryOptions.map((category) => (
+              <button
+                key={category}
+                type="button"
+                aria-pressed={categoryFilter === category}
+                onClick={() => setCategoryFilter(category)}
+                className={chipClass(categoryFilter === category)}
+              >
+                {formatLabel(category)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {hasActiveFilters && (
+          <div className="border-t border-slate-800 pt-3">
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="text-xs font-medium text-blue-400 transition hover:text-blue-300 hover:underline"
+            >
+              Clear filters
+            </button>
+          </div>
+        )}
+      </div>
 
       {error && (
         <div
@@ -116,17 +253,31 @@ function Dashboard() {
         <div className="rounded-xl border border-slate-700 bg-slate-900 p-10 text-center text-slate-400">
           Loading tickets...
         </div>
-      ) : error ? null : tickets.length === 0 ? (
+      ) : error ? null : sorted.length === 0 ? (
         <div className="rounded-xl border border-slate-700 bg-slate-900 p-10 text-center">
           <div className="mb-3 text-4xl">🎫</div>
 
           <h2 className="text-lg font-semibold text-white">
-            No tickets yet
+            {hasActiveFilters
+              ? "No tickets match your filters"
+              : "No tickets yet"}
           </h2>
 
           <p className="mt-2 text-sm text-slate-400">
-            No tickets have been submitted. Submit one from the home page.
+            {hasActiveFilters
+              ? "Try changing your filters or clear them to see all tickets."
+              : "No tickets have been submitted. Submit one from the home page."}
           </p>
+
+          {hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="mt-4 text-sm font-medium text-blue-400 hover:text-blue-300 hover:underline"
+            >
+              Clear filters
+            </button>
+          )}
         </div>
       ) : (
         <TicketTable tickets={sorted} />
