@@ -3,37 +3,8 @@ import { useCallback, useEffect, useState } from "react";
 import supabase from "../lib/supabaseClient";
 import type { Ticket } from "../types/database";
 import PageHeader from "../components/ui/PageHeader";
-import {
-  CATEGORY_COLORS,
-  PRIORITY_COLORS,
-  STATUS_COLORS,
-} from "../data/constants";
+import TicketTable from "../components/tickets/TicketTable";
 import { TICKET_STATUS } from "../lib/triage";
-
-function formatCreatedAt(dateString: string) {
-  const createdAt = new Date(dateString);
-  const difference = Date.now() - createdAt.getTime();
-
-  if (Number.isNaN(createdAt.getTime())) {
-    return "Unknown";
-  }
-
-  const minutes = Math.floor(difference / (1000 * 60));
-  const hours = Math.floor(difference / (1000 * 60 * 60));
-
-  if (minutes < 60 && minutes >= 0) {
-    return minutes < 1 ? "Just now" : `${minutes}m ago`;
-  }
-
-  if (hours < 24 && hours >= 0) {
-    return `${hours}h ago`;
-  }
-
-  return `${createdAt.toLocaleDateString()} ${createdAt.toLocaleTimeString(
-    [],
-    { hour: "2-digit", minute: "2-digit" }
-  )}`;
-}
 
 function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
@@ -131,87 +102,17 @@ function Dashboard() {
       ) : error ? null : tickets.length === 0 ? (
         <div className="rounded-xl border border-slate-700 bg-slate-900 p-10 text-center">
           <div className="mb-3 text-4xl">🎫</div>
+
           <h2 className="text-lg font-semibold text-white">
             No tickets yet
           </h2>
+
           <p className="mt-2 text-sm text-slate-400">
             No tickets have been submitted. Submit one from the home page.
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl border border-slate-700 bg-slate-900">
-          <table className="w-full min-w-[850px] text-left text-sm">
-            <thead className="border-b border-slate-700 bg-slate-800/70 text-xs uppercase text-slate-400">
-              <tr>
-                <th className="px-5 py-4 font-medium">Subject</th>
-                <th className="px-5 py-4 font-medium">Customer</th>
-                <th className="px-5 py-4 font-medium">Category</th>
-                <th className="px-5 py-4 text-right font-medium">Priority</th>
-                <th className="px-5 py-4 text-right font-medium">Status</th>
-                <th className="px-5 py-4 font-medium">Created</th>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-slate-800">
-              {tickets.map((ticket) => (
-                <tr
-                  key={ticket.id}
-                  className="transition hover:bg-slate-800/50"
-                >
-                  {/* Long subject fix */}
-                  <td className="max-w-[250px] px-5 py-4 font-medium text-white">
-                    <p className="line-clamp-2 break-words">
-                      {ticket.subject}
-                    </p>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <p className="text-slate-200">
-                      {ticket.customer_name}
-                    </p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {ticket.customer_email}
-                    </p>
-                  </td>
-
-                  <td className="px-5 py-4">
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-medium ${
-                        CATEGORY_COLORS[ticket.category]
-                      }`}
-                    >
-                      {ticket.category}
-                    </span>
-                  </td>
-
-                  <td className="px-5 py-4 text-right">
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-medium ${
-                        PRIORITY_COLORS[ticket.priority]
-                      }`}
-                    >
-                      {ticket.priority}
-                    </span>
-                  </td>
-
-                  <td className="px-5 py-4 text-right">
-                    <span
-                      className={`rounded-full px-3 py-1 text-xs font-medium ${
-                        STATUS_COLORS[ticket.status]
-                      }`}
-                    >
-                      {ticket.status}
-                    </span>
-                  </td>
-
-                  <td className="whitespace-nowrap px-5 py-4 text-slate-400">
-                    {formatCreatedAt(ticket.created_at)}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <TicketTable tickets={tickets} />
       )}
     </div>
   );
