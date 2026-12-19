@@ -1,134 +1,255 @@
-# React + TypeScript + Vite
+# TicketDesk — AI Support Ticket System
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+TicketDesk is a full-stack AI-powered customer support ticket management system built using React, TypeScript, Supabase and Google Gemini.
 
-Currently, two official plugins are available:
+Customers can submit support tickets without logging in, while support agents can manage tickets, review AI-generated reasoning, assign tickets and communicate through comments.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Screenshots
 
-## React Compiler
+### Submit Ticket
+![Submit Ticket](image-link)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+### Agent Dashboard
+![Agent Dashboard](image-link)
 
-## Expanding the ESLint configuration
+### Ticket Details and AI Reasoning
+![Ticket Details](image-link)
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+## Features
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+- Public ticket submission with form validation.
+- AI-powered ticket categorization and priority detection.
+- Agent authentication using Supabase Auth.
+- Dashboard with filtering, priority ordering and ticket management.
+- Ticket assignment, status updates, comments and AI reasoning history.
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+## Tech Stack
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+| Technology | Purpose |
+|---|---|
+| React | Frontend UI |
+| TypeScript | Type-safe development |
+| Tailwind CSS | Responsive styling |
+| Vite | Development and build tool |
+| Supabase | Database and authentication |
+| Supabase Edge Functions | Server-side AI processing |
+| Google Gemini | AI ticket triage |
+| Vercel | Frontend deployment |
 
+## Project Structure
+
+```text
+support-tickets/
+├── src/
+│   ├── components/
+│   ├── context/
+│   ├── data/
+│   ├── lib/
+│   ├── pages/
+│   └── types/
+├── supabase/
+│   └── functions/
+│       └── triage-ticket/
+├── .env.example
+├── qa-checklist.md
+├── package.json
+└── README.md
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+## Prerequisites
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+- Node.js and npm
+- Git
+- Supabase account
+- Google Gemini API key
+- Supabase CLI
+- Vercel account for deployment
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Local Setup
 
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/MeetGauswami17/Internship.git
+cd Internship/support-tickets
 ```
 
+### 2. Install dependencies
 
-## Screen 2: Agent Authentication
+```bash
+npm install
+```
 
-TicketDesk includes an authentication system for support agents.
+### 3. Configure Supabase
 
-### Login Screenshots
+Create a Supabase project and configure the following tables:
 
-**Sign In Mode**
+- agents
+- tickets
+- ticket_comments
+- ai_logs
 
-Add your sign-in screenshot here:
+Run the project's database table creation SQL in the Supabase SQL Editor.
 
-![Agent Sign In](./screenshots/agent-signin.png)
+Enable Email authentication under Supabase Authentication.
 
-**Sign Up Mode**
+For local development, email confirmation can be disabled.
 
-Add your sign-up screenshot here:
+### 4. Configure environment variables
 
-![Agent Sign Up](./screenshots/agent-signup.png)
+Create a `.env` file in the project root.
 
-**Signed-In Navbar**
+```env
+VITE_SUPABASE_URL=your_supabase_project_url
+VITE_SUPABASE_PUBLISHABLE_KEY=your_supabase_publishable_key
+```
 
-Add your signed-in navbar screenshot here:
+Get these values from your Supabase project settings.
 
-![Signed-In Navbar](./screenshots/navbar-signed-in.png)
+Never commit the `.env` file to GitHub.
 
-### How Authentication Works
+### 5. Configure the Gemini API secret
 
-- When an agent signs up, Supabase Auth creates the user account and the application inserts the agent's name, email, role, and user ID into the `agents` table.
-- The `AuthContext` shares the current session and agent profile across the application and listens for authentication changes.
-- `AuthedRoute` checks the session before displaying protected pages such as the dashboard and ticket details.
-- If a signed-out user tries to open a protected page, they are redirected to the login page. After signing in, they return to the page they originally requested.
-- Signing out through Supabase clears the session, updates the shared authentication state, and protects the private routes again.
+Log in to the Supabase CLI:
 
-### Email Confirmation During Development
+```bash
+npx supabase login
+```
 
-Email confirmation can be disabled in the Supabase development project to make testing easier. This allows a newly registered agent to receive an active session immediately without first confirming an email address.
+Link the Supabase project:
 
-For production, enable email confirmation and configure the appropriate email provider and confirmation flow.
+```bash
+npx supabase link --project-ref YOUR_PROJECT_REF
+```
 
-### Supabase Edge Functions
+Set the Gemini API key:
 
-Run the triage-ticket function locally using:
+```bash
+npx supabase secrets set GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+```
 
-npx supabase functions serve triage-ticket
+### 6. Deploy the Edge Function
 
-## URL-Driven Dashboard Filters
+```bash
+npx supabase functions deploy triage-ticket
+```
 
-The dashboard status and category filters are URL-driven and shareable.
+The Edge Function handles AI triage on the server so the Gemini API key is not exposed in the frontend.
 
-- Status filters are stored in the `status` query parameter.
-- Category filters are stored in the `category` query parameter.
-- Selecting All removes the corresponding parameter.
-- Refreshing or opening a shared URL restores the selected filters.
-- Browser back and forward navigation restores previous filter selections.
+### 7. Start the application
 
-Example:
+```bash
+npm run dev
+```
 
-`/dashboard?status=open&category=billing`
+Open the local URL displayed in the terminal.
+
+### 8. Production build
+
+```bash
+npm run build
+```
+
+## Application Routes
+
+| Route | Purpose |
+|---|---|
+| `/` | Submit a support ticket |
+| `/login` | Agent login and signup |
+| `/dashboard` | Agent dashboard |
+| `/ticket/:id` | Ticket details and management |
+
+## Demo Workflow
+
+1. Open the Submit Ticket page.
+2. Enter customer details and submit a ticket.
+3. Review the AI triage result.
+4. Sign in as a support agent.
+5. Open the dashboard and review ticket priorities.
+6. Open a ticket and read its AI reasoning.
+7. Add a comment and assign the ticket to yourself.
+8. Resolve the ticket and verify it using the dashboard filter.
+
+## AI Triage
+
+The AI classifies tickets into four categories:
+
+- Billing
+- Technical
+- Account
+- Other
+
+It also assigns one of four priorities:
+
+- Low
+- Medium
+- High
+- Urgent
+
+The AI reasoning is stored in `ai_logs` so agents can understand the decision and review previous triage results.
+
+If AI triage fails, the ticket remains saved and the application displays a pending message.
+
+## Architecture and Decisions
+
+### Supabase
+
+Supabase provides PostgreSQL, authentication and Edge Functions in one platform, reducing backend setup complexity.
+
+### Agent Identity
+
+The agent profile uses the same ID as the authenticated Supabase user to maintain a consistent identity.
+
+### Server-Side AI Processing
+
+Gemini requests run inside an Edge Function to keep the API key away from the browser.
+
+### AI Audit Trail
+
+AI decisions are stored in `ai_logs` to make ticket classification explainable and traceable.
+
+### Priority Ordering
+
+Urgent tickets appear first so agents can focus on the most important customer issues.
+
+### Responsive Design
+
+Tailwind CSS is used to support mobile, tablet and desktop layouts.
+
+## Development Decisions and Limitations
+
+- Row Level Security (RLS) is disabled in the learning environment for simpler database development.
+- Email confirmation is disabled during development to simplify agent testing.
+- Production deployment requires appropriate RLS policies and authentication restrictions.
+- AI triage depends on the availability of the Gemini API.
+- AI-generated classifications may require manual review by an agent.
+
+## Quality Assurance
+
+Testing includes:
+
+- Form validation and email normalization.
+- Long ticket descriptions.
+- Duplicate submission prevention.
+- Agent authentication and protected routes.
+- Dashboard filtering and priority ordering.
+- Ticket assignment and comments.
+- Responsive layouts and keyboard navigation.
+- Production build verification.
+
+See [QA Checklist](qa-checklist.md) for the testing checklist.
+
+## Deployment
+
+The frontend is designed for deployment on Vercel using the Vite framework preset.
+
+Required environment variables:
+
+- `VITE_SUPABASE_URL`
+- `VITE_SUPABASE_PUBLISHABLE_KEY`
+
+The Supabase Edge Function must be deployed separately.
+
+## Author
+
+Developed as a full-stack internship project at Ascendtis IT Solutions.
