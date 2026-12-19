@@ -32,6 +32,12 @@ const initialForm: FormState = {
   description: "",
 };
 
+const inputClass =
+  "w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white placeholder:text-slate-500 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500 disabled:opacity-60";
+
+const buttonClass =
+  "w-full rounded-lg bg-indigo-600 px-5 py-3 font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 disabled:cursor-not-allowed disabled:opacity-60";
+
 function Home() {
   const [form, setForm] = useState<FormState>(initialForm);
   const [errors, setErrors] = useState<FormErrors>({});
@@ -91,12 +97,19 @@ function Home() {
       return;
     }
 
+    if (!navigator.onLine) {
+      setSubmitError(
+        "You are offline. Please reconnect to the internet and try again."
+      );
+      return;
+    }
+
     submittingRef.current = true;
     setIsSaving(true);
     setSubmitError("");
 
     try {
-      // Step 1: Save the ticket with safe default values.
+      // Step 1: Save the ticket.
       const { data: ticket, error: ticketError } = await supabase
         .from("tickets")
         .insert({
@@ -111,19 +124,11 @@ function Home() {
         .select("id, subject")
         .single();
 
-      if (ticketError) {
+      if (ticketError || !ticket) {
         console.error("Ticket insert failed:", ticketError);
 
         setSubmitError(
-          "We couldn't submit your ticket right now. Please try again."
-        );
-
-        return;
-      }
-
-      if (!ticket) {
-        setSubmitError(
-          "We couldn't confirm your ticket. Please try again."
+          "We couldn't confirm your ticket submission. Please check your connection before trying again."
         );
 
         return;
@@ -134,33 +139,34 @@ function Home() {
 
       try {
         await triageTicket(ticket.id);
-      } catch (err) {
-        console.error("AI triage failed, ticket saved", err);
+      } catch (error) {
+        console.error("AI triage failed, ticket saved:", error);
         triageFailed = true;
       }
 
-      // Step 3: Fetch the latest ticket decision.
+      // Step 3: Fetch the latest triage decision.
       let category = "other";
       let priority = "medium";
 
       if (!triageFailed) {
-        const { data: updatedTicket, error: fetchError } =
-          await supabase
-            .from("tickets")
-            .select("category, priority")
-            .eq("id", ticket.id)
-            .single();
+        try {
+          const { data: updatedTicket, error: fetchError } =
+            await supabase
+              .from("tickets")
+              .select("category, priority")
+              .eq("id", ticket.id)
+              .single();
 
-        if (fetchError || !updatedTicket) {
-          console.error(
-            "Could not fetch triage decision:",
-            fetchError
-          );
-
+          if (fetchError || !updatedTicket) {
+            console.error("Could not fetch triage decision:", fetchError);
+            triageFailed = true;
+          } else {
+            category = updatedTicket.category;
+            priority = updatedTicket.priority;
+          }
+        } catch (error) {
+          console.error("Could not fetch triage decision:", error);
           triageFailed = true;
-        } else {
-          category = updatedTicket.category;
-          priority = updatedTicket.priority;
         }
       }
 
@@ -179,7 +185,7 @@ function Home() {
       console.error("Submission failed:", error);
 
       setSubmitError(
-        "Something went wrong while submitting your ticket. Please try again."
+        "We couldn't confirm your ticket submission. Please check your connection before trying again."
       );
     } finally {
       submittingRef.current = false;
@@ -195,22 +201,32 @@ function Home() {
   }
 
   return (
-    <div className="space-y-12">
+    <div className="space-y-8 sm:space-y-12">
       {/* Hero Section */}
-      <section className="py-12 text-center">
-        <h1 className="text-4xl font-bold text-white">
+      <section className="py-6 text-center sm:py-12">
+        <p className="mb-3 text-sm font-semibold tracking-wide text-indigo-400">
+          TicketDesk Support
+        </p>
+
+        <h1 className="text-3xl font-bold text-white sm:text-4xl">
           How can we help you?
         </h1>
 
-        <p className="mt-3 text-slate-400">
+        <p className="mt-3 text-sm leading-6 text-slate-400 sm:text-base">
           Submit a support ticket and our team will get back to you.
         </p>
       </section>
 
-      {/* Success Confirmation */}
       {submitted ? (
-        <section className="mx-auto max-w-xl rounded-xl border border-green-700/50 bg-slate-900 p-8 text-center shadow-lg">
-          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-green-500/10 text-3xl text-green-400">
+        /* Success Confirmation */
+        <section
+          aria-live="polite"
+          className="mx-auto max-w-xl rounded-xl border border-slate-700 bg-slate-900 p-5 text-center shadow-lg sm:p-8"
+        >
+          <div
+            aria-hidden="true"
+            className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-green-500/10 text-3xl text-green-400"
+          >
             ✓
           </div>
 
@@ -223,10 +239,7 @@ function Home() {
           </p>
 
           {submitted.triageFailed ? (
-            <div
-              role="status"
-              className="mt-5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4"
-            >
+            <div className="mt-5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
               <p className="font-semibold text-amber-400">
                 AI triage pending
               </p>
@@ -266,18 +279,18 @@ function Home() {
           <button
             type="button"
             onClick={handleNewTicket}
-            className="mt-6 w-full rounded-lg bg-indigo-600 px-5 py-3 font-semibold text-white transition hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+            className={`mt-6 ${buttonClass}`}
           >
             Submit another ticket
           </button>
 
-          <p className="mt-4 break-all text-xs text-slate-500">
+          <p className="mt-4 break-all text-xs text-slate-400">
             Ticket ID: {submitted.id}
           </p>
         </section>
       ) : (
         /* Submit Ticket Form */
-        <section className="mx-auto max-w-xl rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-lg">
+        <section className="mx-auto max-w-xl rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-lg sm:p-6">
           <h2 className="mb-6 text-2xl font-semibold text-white">
             Submit a Ticket
           </h2>
@@ -291,12 +304,17 @@ function Home() {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-5">
+          <form
+            onSubmit={handleSubmit}
+            className="space-y-5"
+            aria-busy={isSaving}
+            noValidate
+          >
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label
                   htmlFor="customer-name"
-                  className="mb-2 block text-sm text-slate-400"
+                  className="mb-2 block text-sm text-slate-300"
                 >
                   Customer Name
                 </label>
@@ -305,17 +323,18 @@ function Home() {
                   id="customer-name"
                   type="text"
                   value={form.name}
-                  onChange={(e) =>
-                    setField("name", e.target.value)
-                  }
+                  onChange={(e) => setField("name", e.target.value)}
                   placeholder="Enter your name"
                   autoComplete="name"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                  disabled={isSaving}
+                  required
+                  className={inputClass}
                   aria-invalid={Boolean(errors.name)}
+                  aria-describedby={errors.name ? "name-error" : undefined}
                 />
 
                 {errors.name && (
-                  <p className="mt-1 text-sm text-red-400">
+                  <p id="name-error" className="mt-1 text-sm text-red-400">
                     {errors.name}
                   </p>
                 )}
@@ -324,7 +343,7 @@ function Home() {
               <div>
                 <label
                   htmlFor="customer-email"
-                  className="mb-2 block text-sm text-slate-400"
+                  className="mb-2 block text-sm text-slate-300"
                 >
                   Customer Email
                 </label>
@@ -333,17 +352,18 @@ function Home() {
                   id="customer-email"
                   type="email"
                   value={form.email}
-                  onChange={(e) =>
-                    setField("email", e.target.value)
-                  }
+                  onChange={(e) => setField("email", e.target.value)}
                   placeholder="Enter your email"
                   autoComplete="email"
-                  className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                  disabled={isSaving}
+                  required
+                  className={inputClass}
                   aria-invalid={Boolean(errors.email)}
+                  aria-describedby={errors.email ? "email-error" : undefined}
                 />
 
                 {errors.email && (
-                  <p className="mt-1 text-sm text-red-400">
+                  <p id="email-error" className="mt-1 text-sm text-red-400">
                     {errors.email}
                   </p>
                 )}
@@ -353,7 +373,7 @@ function Home() {
             <div>
               <label
                 htmlFor="ticket-subject"
-                className="mb-2 block text-sm text-slate-400"
+                className="mb-2 block text-sm text-slate-300"
               >
                 Subject
               </label>
@@ -362,16 +382,17 @@ function Home() {
                 id="ticket-subject"
                 type="text"
                 value={form.subject}
-                onChange={(e) =>
-                  setField("subject", e.target.value)
-                }
+                onChange={(e) => setField("subject", e.target.value)}
                 placeholder="What do you need help with?"
-                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                disabled={isSaving}
+                required
+                className={inputClass}
                 aria-invalid={Boolean(errors.subject)}
+                aria-describedby={errors.subject ? "subject-error" : undefined}
               />
 
               {errors.subject && (
-                <p className="mt-1 text-sm text-red-400">
+                <p id="subject-error" className="mt-1 text-sm text-red-400">
                   {errors.subject}
                 </p>
               )}
@@ -380,7 +401,7 @@ function Home() {
             <div>
               <label
                 htmlFor="ticket-description"
-                className="mb-2 block text-sm text-slate-400"
+                className="mb-2 block text-sm text-slate-300"
               >
                 Description
               </label>
@@ -389,21 +410,28 @@ function Home() {
                 id="ticket-description"
                 rows={6}
                 value={form.description}
-                onChange={(e) =>
-                  setField("description", e.target.value)
-                }
+                onChange={(e) => setField("description", e.target.value)}
                 placeholder="Describe your issue in detail..."
-                className="w-full resize-y rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                disabled={isSaving}
+                required
+                className={`${inputClass} resize-y`}
                 aria-invalid={Boolean(errors.description)}
+                aria-describedby="description-help description-error"
               />
 
               {errors.description && (
-                <p className="mt-1 text-sm text-red-400">
+                <p
+                  id="description-error"
+                  className="mt-1 text-sm text-red-400"
+                >
                   {errors.description}
                 </p>
               )}
 
-              <div className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-slate-500">
+              <div
+                id="description-help"
+                className="mt-2 flex flex-wrap justify-between gap-2 text-xs text-slate-400"
+              >
                 <span>
                   The more detail you give, the better the AI can triage.
                 </span>
@@ -421,9 +449,19 @@ function Home() {
             <button
               type="submit"
               disabled={isSaving}
-              className="w-full rounded-lg bg-indigo-600 px-5 py-3 font-semibold text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              className={buttonClass}
             >
-              {isSaving ? "Submitting..." : "Submit ticket"}
+              {isSaving ? (
+                <span className="flex items-center justify-center gap-2">
+                  <span
+                    aria-hidden="true"
+                    className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
+                  />
+                  Submitting...
+                </span>
+              ) : (
+                "Submit ticket"
+              )}
             </button>
           </form>
         </section>

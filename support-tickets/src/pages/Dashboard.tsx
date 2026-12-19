@@ -1,4 +1,3 @@
-
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import supabase from "../lib/supabaseClient";
@@ -33,15 +32,31 @@ function isCategoryFilter(
   );
 }
 
+function formatLabel(value: string) {
+  return value
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
+function chipClass(active: boolean) {
+  return `rounded-full border px-3 py-1.5 text-xs font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+    active
+      ? "border-indigo-500 bg-indigo-600 text-white"
+      : "border-slate-600 bg-slate-800 text-slate-300 hover:border-slate-500 hover:bg-slate-700"
+  }`;
+}
+
+const secondaryButtonClass =
+  "rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 disabled:cursor-not-allowed disabled:opacity-50";
+
 function Dashboard() {
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
-
   const [query, setQuery] = useState("");
 
-  // URL is the source of truth for status and category filters.
+  // URL is the source of truth for filters.
   const [params, setParams] = useSearchParams();
 
   const statusParam = params.get("status");
@@ -58,23 +73,39 @@ function Dashboard() {
     setLoading(true);
     setError("");
 
-    const { data, error: fetchError } = await supabase
-      .from("tickets")
-      .select("*")
-      .order("created_at", { ascending: false });
+    try {
+      if (!navigator.onLine) {
+        setError(
+          "You are offline. Please reconnect and refresh the dashboard."
+        );
+        return;
+      }
 
-    if (fetchError) {
-      setError(fetchError.message);
-      setTickets([]);
-    } else {
+      const { data, error: fetchError } = await supabase
+        .from("tickets")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (fetchError) {
+        console.error("Ticket loading failed:", fetchError);
+        setError("Could not load tickets. Please try again.");
+        return;
+      }
+
       setTickets((data ?? []) as Ticket[]);
-    }
+    } catch (fetchError) {
+      console.error("Ticket loading failed:", fetchError);
 
-    setLoading(false);
+      setError(
+        "Something went wrong while loading tickets. Please try again."
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
   useEffect(() => {
-    loadTickets();
+    void loadTickets();
   }, [loadTickets]);
 
   // Update ticket status in Supabase.
@@ -84,19 +115,36 @@ function Dashboard() {
   ) {
     setActionError("");
 
-    const { error: updateError } = await supabase
-      .from("tickets")
-      .update({ status })
-      .eq("id", ticketId);
-
-    if (updateError) {
+    if (!navigator.onLine) {
       setActionError(
-        `Could not update ticket status: ${updateError.message}`
+        "You are offline. Reconnect before updating a ticket."
       );
       return;
     }
 
-    await loadTickets();
+    try {
+      const { error: updateError } = await supabase
+        .from("tickets")
+        .update({ status })
+        .eq("id", ticketId);
+
+      if (updateError) {
+        console.error("Ticket status update failed:", updateError);
+
+        setActionError(
+          "Could not update ticket status. Please try again."
+        );
+        return;
+      }
+
+      await loadTickets();
+    } catch (updateError) {
+      console.error("Ticket status update failed:", updateError);
+
+      setActionError(
+        "Something went wrong while updating the ticket."
+      );
+    }
   }
 
   // Update status in the URL.
@@ -128,12 +176,15 @@ function Dashboard() {
   // Dynamic status counts.
   const statusCounts: Record<"all" | TicketStatus, number> = {
     all: tickets.length,
+
     open: tickets.filter(
       (ticket) => ticket.status === TICKET_STATUS.OPEN
     ).length,
+
     in_progress: tickets.filter(
       (ticket) => ticket.status === TICKET_STATUS.IN_PROGRESS
     ).length,
+
     resolved: tickets.filter(
       (ticket) => ticket.status === TICKET_STATUS.RESOLVED
     ).length,
@@ -149,7 +200,7 @@ function Dashboard() {
     CATEGORY_COLORS
   ) as TicketCategory[];
 
-  // Search first, then status, then category.
+  // Search and filter tickets.
   const q = query.trim().toLowerCase();
 
   const visible = tickets
@@ -195,57 +246,70 @@ function Dashboard() {
     statusFilter !== "all" ||
     categoryFilter !== "all";
 
-  // Clear search and all URL parameters.
+  // Clear search and filter parameters.
   function clearFilters() {
     setQuery("");
-    setParams(new URLSearchParams());
-  }
 
-  function formatLabel(value: string) {
-    return value
-      .replace("_", " ")
-      .replace(/\b\w/g, (letter) => letter.toUpperCase());
-  }
+    const nextParams = new URLSearchParams(params);
 
-  function chipClass(active: boolean) {
-    return active
-      ? "border-blue-500 bg-blue-600 text-white"
-      : "border-slate-600 bg-slate-800 text-slate-300 hover:border-slate-500 hover:bg-slate-700";
+    nextParams.delete("status");
+    nextParams.delete("category");
+
+    setParams(nextParams);
   }
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Agent Dashboard" />
+      <PageHeader
+        title="Agent Dashboard"
+        subtitle="Manage and review support tickets."
+      />
 
       {/* Ticket count and refresh */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-sm text-slate-300">
-            <span className="font-semibold text-white">
-              {tickets.length} tickets
-            </span>
-            {" - "}
-            <span className="font-semibold text-white">
-              {sorted.length} shown
-            </span>
-            <span className="ml-2 text-xs text-slate-500">
-              · Sorted by priority
-            </span>
-          </p>
+          {loading ? (
+            <p className="text-sm text-slate-400">
+              Loading ticket counts...
+            </p>
+          ) : error ? (
+            <p className="text-sm text-slate-400">
+              Ticket counts unavailable
+            </p>
+          ) : (
+            <p className="text-sm text-slate-300">
+              <span className="font-semibold text-white">
+                {tickets.length} tickets
+              </span>
+
+              {" — "}
+
+              <span className="font-semibold text-white">
+                {sorted.length} shown
+              </span>
+
+              <span className="ml-2 text-xs text-slate-400">
+                · Sorted by priority
+              </span>
+            </p>
+          )}
         </div>
 
         <button
           type="button"
-          onClick={loadTickets}
+          onClick={() => {
+            setActionError("");
+            void loadTickets();
+          }}
           disabled={loading}
-          className="rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+          className={secondaryButtonClass}
         >
-          {loading ? "Refreshing..." : "Refresh"}
+          {loading ? "Loading..." : "Refresh"}
         </button>
       </div>
 
       {/* Search and filters */}
-      <div className="space-y-5 rounded-xl border border-slate-700 bg-slate-900 p-4">
+      <section className="space-y-5 rounded-xl border border-slate-700 bg-slate-900 p-4 shadow-lg sm:p-6">
         {/* Search */}
         <div>
           <label
@@ -258,7 +322,6 @@ function Dashboard() {
           <div className="relative">
             <svg
               className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400"
-              xmlns="http://www.w3.org/2000/svg"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -276,8 +339,8 @@ function Dashboard() {
               type="text"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search subject, customer name or email..."
-              className="w-full rounded-lg border border-slate-600 bg-slate-800 py-2.5 pl-10 pr-10 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              placeholder="Search subject, name or email..."
+              className="w-full rounded-lg border border-slate-700 bg-slate-800 py-3 pl-10 pr-10 text-sm text-white placeholder:text-slate-500 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
 
             {query.length > 0 && (
@@ -285,7 +348,7 @@ function Dashboard() {
                 type="button"
                 onClick={() => setQuery("")}
                 aria-label="Clear search"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-lg text-slate-400 hover:text-white"
+                className="absolute right-3 top-1/2 -translate-y-1/2 rounded text-xl text-slate-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
               >
                 ×
               </button>
@@ -299,13 +362,16 @@ function Dashboard() {
             Status
           </p>
 
-          <div className="flex flex-wrap gap-2">
+          <div
+            role="group"
+            aria-label="Filter by status"
+            className="flex flex-wrap gap-2"
+          >
             <button
               type="button"
+              aria-pressed={statusFilter === "all"}
               onClick={() => setStatusParam("all")}
-              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${chipClass(
-                statusFilter === "all"
-              )}`}
+              className={chipClass(statusFilter === "all")}
             >
               All ({statusCounts.all})
             </button>
@@ -314,10 +380,9 @@ function Dashboard() {
               <button
                 key={status}
                 type="button"
+                aria-pressed={statusFilter === status}
                 onClick={() => setStatusParam(status)}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${chipClass(
-                  statusFilter === status
-                )}`}
+                className={chipClass(statusFilter === status)}
               >
                 {formatLabel(status)} ({statusCounts[status]})
               </button>
@@ -331,13 +396,16 @@ function Dashboard() {
             Category
           </p>
 
-          <div className="flex flex-wrap gap-2">
+          <div
+            role="group"
+            aria-label="Filter by category"
+            className="flex flex-wrap gap-2"
+          >
             <button
               type="button"
+              aria-pressed={categoryFilter === "all"}
               onClick={() => setCategoryParam("all")}
-              className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${chipClass(
-                categoryFilter === "all"
-              )}`}
+              className={chipClass(categoryFilter === "all")}
             >
               All
             </button>
@@ -346,10 +414,9 @@ function Dashboard() {
               <button
                 key={category}
                 type="button"
+                aria-pressed={categoryFilter === category}
                 onClick={() => setCategoryParam(category)}
-                className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${chipClass(
-                  categoryFilter === category
-                )}`}
+                className={chipClass(categoryFilter === category)}
               >
                 {formatLabel(category)}
               </button>
@@ -357,21 +424,19 @@ function Dashboard() {
           </div>
         </div>
 
-        {/* Clear all */}
+        {/* Clear all filters */}
         {hasActiveFilters && (
-          <div>
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="text-sm font-medium text-blue-400 hover:text-blue-300"
-            >
-              Clear all filters
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="rounded text-sm font-medium text-indigo-400 hover:text-indigo-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400"
+          >
+            Clear all filters
+          </button>
         )}
-      </div>
+      </section>
 
-      {/* Errors */}
+      {/* Action errors */}
       {actionError && (
         <div
           role="alert"
@@ -381,35 +446,81 @@ function Dashboard() {
         </div>
       )}
 
-      {error && (
+      {/* Loading state */}
+      {loading ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex flex-col items-center gap-3 rounded-xl border border-slate-700 bg-slate-900 p-8"
+        >
+          <div
+            aria-hidden="true"
+            className="h-8 w-8 animate-spin rounded-full border-4 border-slate-600 border-t-indigo-500"
+          />
+
+          <p className="text-sm text-slate-400">
+            Loading tickets...
+          </p>
+        </div>
+      ) : error ? (
+        /* Error state */
         <div
           role="alert"
-          className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+          className="rounded-xl border border-red-500/30 bg-red-500/10 p-6 text-center"
         >
-          Failed to load tickets: {error}
-        </div>
-      )}
+          <p className="font-semibold text-red-300">
+            Unable to load tickets
+          </p>
 
-      {/* Ticket table and empty states */}
-      {loading ? (
-        <div className="rounded-xl border border-slate-700 bg-slate-900 p-8 text-center text-sm text-slate-400">
-          Loading tickets...
+          <p className="mt-2 text-sm text-slate-300">
+            {error}
+          </p>
+
+          <button
+            type="button"
+            onClick={() => void loadTickets()}
+            className={`mt-4 ${secondaryButtonClass}`}
+          >
+            Try again
+          </button>
         </div>
-      ) : error ? null : tickets.length === 0 ? (
+      ) : tickets.length === 0 ? (
+        /* Empty ticket state */
         <div className="rounded-xl border border-slate-700 bg-slate-900 p-8 text-center">
-          <p className="font-medium text-white">No tickets yet</p>
-          <p className="mt-1 text-sm text-slate-400">
+          <h2 className="text-lg font-semibold text-white">
+            No tickets yet
+          </h2>
+
+          <p className="mt-2 text-sm text-slate-400">
             Submitted tickets will appear here.
           </p>
+
+          <button
+            type="button"
+            onClick={() => void loadTickets()}
+            className={`mt-4 ${secondaryButtonClass}`}
+          >
+            Refresh tickets
+          </button>
         </div>
       ) : sorted.length === 0 ? (
+        /* Empty filter state */
         <div className="rounded-xl border border-slate-700 bg-slate-900 p-8 text-center">
-          <p className="font-medium text-white">
-            No tickets match your filters
+          <h2 className="text-lg font-semibold text-white">
+            No matching tickets
+          </h2>
+
+          <p className="mt-2 text-sm text-slate-400">
+            Try changing your search or clearing the filters.
           </p>
-          <p className="mt-1 text-sm text-slate-400">
-            Try changing your search or filters.
-          </p>
+
+          <button
+            type="button"
+            onClick={clearFilters}
+            className={`mt-4 ${secondaryButtonClass}`}
+          >
+            Clear all filters
+          </button>
         </div>
       ) : (
         <TicketTable

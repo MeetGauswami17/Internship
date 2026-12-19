@@ -1,5 +1,4 @@
-
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import supabase from "../lib/supabaseClient";
@@ -32,6 +31,12 @@ const initialForm: FormState = {
   password: "",
 };
 
+const inputClass =
+  "w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none transition placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500 disabled:cursor-not-allowed disabled:opacity-60";
+
+const buttonClass =
+  "flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-3 font-semibold text-white transition hover:bg-indigo-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 disabled:cursor-not-allowed disabled:opacity-60";
+
 function Login() {
   const { session, loading } = useAuth();
   const location = useLocation();
@@ -44,26 +49,17 @@ function Login() {
   const [successMessage, setSuccessMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  const submittingRef = useRef(false);
+
+  const requestedPath =
+    (location.state as LoginLocationState | null)?.from?.pathname;
+
   const from =
-    (location.state as LoginLocationState | null)?.from?.pathname ??
-    "/dashboard";
-
-  if (loading) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-4 border-slate-600 border-t-indigo-500" />
-          <p className="text-sm text-slate-400">
-            Checking authentication...
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  if (session) {
-    return <Navigate to="/dashboard" replace />;
-  }
+    requestedPath &&
+    (requestedPath === "/dashboard" ||
+      requestedPath.startsWith("/ticket/"))
+      ? requestedPath
+      : "/dashboard";
 
   function setField(field: keyof FormState, value: string) {
     setForm((previous) => ({
@@ -81,6 +77,8 @@ function Login() {
   }
 
   function changeMode(newMode: AuthMode) {
+    if (submittingRef.current) return;
+
     setMode(newMode);
     setForm(initialForm);
     setErrors({});
@@ -140,9 +138,10 @@ function Login() {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    if (isSubmitting) return;
+    if (submittingRef.current) return;
 
     const validationErrors = validateForm();
+
     setErrors(validationErrors);
     setErrorMessage("");
     setSuccessMessage("");
@@ -151,6 +150,14 @@ function Login() {
       return;
     }
 
+    if (!navigator.onLine) {
+      setErrorMessage(
+        "You are offline. Please reconnect to the internet and try again."
+      );
+      return;
+    }
+
+    submittingRef.current = true;
     setIsSubmitting(true);
 
     const email = form.email.trim().toLowerCase();
@@ -168,7 +175,9 @@ function Login() {
         }
 
         if (!data.user) {
-          throw new Error("Account creation failed. Please try again.");
+          throw new Error(
+            "Account creation failed. Please try again."
+          );
         }
 
         const { error: profileError } = await supabase
@@ -191,6 +200,7 @@ function Login() {
           setSuccessMessage(
             "Account created. Check your email to confirm your account before signing in."
           );
+
           setForm((previous) => ({
             ...previous,
             name: "",
@@ -230,9 +240,12 @@ function Login() {
           })
         );
       } else {
-        setErrorMessage("Something went wrong. Please try again.");
+        setErrorMessage(
+          "Something went wrong. Please try again."
+        );
       }
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   }
@@ -240,23 +253,52 @@ function Login() {
   const passwordIsTooShort =
     form.password.length > 0 && form.password.length < 8;
 
+  if (loading || isSubmitting && session) {
+    return (
+      <div
+        role="status"
+        aria-live="polite"
+        className="flex min-h-[50vh] items-center justify-center"
+      >
+        <div className="flex flex-col items-center gap-3">
+          <div
+            aria-hidden="true"
+            className="h-8 w-8 animate-spin rounded-full border-4 border-slate-600 border-t-indigo-500"
+          />
+
+          <p className="text-sm text-slate-400">
+            Checking authentication...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (session) {
+    return <Navigate to={from} replace />;
+  }
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       <PageHeader
-        title="Welcome"
-        subtitle="Sign in to your account or create a new agent account."
+        title="Agent Login"
+        subtitle="Sign in to TicketDesk or create a new agent account."
       />
 
-      <section className="mx-auto max-w-md rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-lg sm:p-8">
-        <div className="mb-6 grid grid-cols-2 rounded-lg bg-slate-800 p-1">
+      <section className="mx-auto max-w-md rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-lg sm:p-8">
+        <div
+          aria-label="Authentication mode"
+          className="mb-6 grid grid-cols-2 gap-1 rounded-lg bg-slate-800 p-1"
+        >
           <button
             type="button"
             onClick={() => changeMode("signin")}
             disabled={isSubmitting}
-            className={`rounded-md px-4 py-2 text-sm font-medium transition ${
+            aria-pressed={mode === "signin"}
+            className={`rounded-md px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 disabled:cursor-not-allowed disabled:opacity-60 ${
               mode === "signin"
                 ? "bg-indigo-600 text-white shadow"
-                : "text-slate-400 hover:text-white"
+                : "text-slate-300 hover:bg-slate-700 hover:text-white"
             }`}
           >
             Sign In
@@ -266,10 +308,11 @@ function Login() {
             type="button"
             onClick={() => changeMode("signup")}
             disabled={isSubmitting}
-            className={`rounded-md px-4 py-2 text-sm font-medium transition ${
+            aria-pressed={mode === "signup"}
+            className={`rounded-md px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 disabled:cursor-not-allowed disabled:opacity-60 ${
               mode === "signup"
                 ? "bg-indigo-600 text-white shadow"
-                : "text-slate-400 hover:text-white"
+                : "text-slate-300 hover:bg-slate-700 hover:text-white"
             }`}
           >
             Sign Up
@@ -280,13 +323,18 @@ function Login() {
           {mode === "signup" ? "Create an account" : "Sign in"}
         </h2>
 
-        <p className="mb-6 text-sm text-slate-400">
+        <p className="mb-6 text-sm leading-6 text-slate-400">
           {mode === "signup"
             ? "Create your support agent account."
             : "Enter your credentials to access your account."}
         </p>
 
-        <form onSubmit={handleSubmit} className="space-y-5">
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-5"
+          noValidate
+          aria-busy={isSubmitting}
+        >
           {mode === "signup" && (
             <div>
               <label
@@ -304,12 +352,17 @@ function Login() {
                 placeholder="Enter your full name"
                 autoComplete="name"
                 disabled={isSubmitting}
-                className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none transition placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 disabled:opacity-60"
+                required
+                className={inputClass}
                 aria-invalid={Boolean(errors.name)}
+                aria-describedby={errors.name ? "name-error" : undefined}
               />
 
               {errors.name && (
-                <p className="mt-1 text-sm text-red-400">
+                <p
+                  id="name-error"
+                  className="mt-1 text-sm text-red-400"
+                >
                   {errors.name}
                 </p>
               )}
@@ -332,12 +385,17 @@ function Login() {
               placeholder="Enter your email"
               autoComplete="email"
               disabled={isSubmitting}
-              className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none transition placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 disabled:opacity-60"
+              required
+              className={inputClass}
               aria-invalid={Boolean(errors.email)}
+              aria-describedby={errors.email ? "email-error" : undefined}
             />
 
             {errors.email && (
-              <p className="mt-1 text-sm text-red-400">
+              <p
+                id="email-error"
+                className="mt-1 text-sm text-red-400"
+              >
                 {errors.email}
               </p>
             )}
@@ -361,24 +419,32 @@ function Login() {
                 mode === "signup" ? "new-password" : "current-password"
               }
               disabled={isSubmitting}
-              className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none transition placeholder:text-slate-500 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/30 disabled:opacity-60"
+              required
+              className={inputClass}
               aria-invalid={Boolean(errors.password) || passwordIsTooShort}
-              aria-describedby="password-hint"
+              aria-describedby={
+                errors.password
+                  ? "password-hint password-error"
+                  : "password-hint"
+              }
             />
 
             <p
               id="password-hint"
               className={`mt-1 text-sm ${
-                passwordIsTooShort ? "text-red-400" : "text-slate-500"
+                passwordIsTooShort
+                  ? "text-red-400"
+                  : "text-slate-400"
               }`}
             >
-              {passwordIsTooShort
-                ? "Password needs at least 8 characters."
-                : "Password must contain at least 8 characters."}
+              Password must contain at least 8 characters.
             </p>
 
             {errors.password && (
-              <p className="mt-1 text-sm text-red-400">
+              <p
+                id="password-error"
+                className="mt-1 text-sm text-red-400"
+              >
                 {errors.password}
               </p>
             )}
@@ -387,47 +453,42 @@ function Login() {
           {errorMessage && (
             <div
               role="alert"
-              className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400"
+              className="rounded-lg border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-400"
             >
-              <svg
-                className="mt-0.5 h-5 w-5 shrink-0"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="9" />
-                <path
-                  d="M12 8v5m0 3h.01"
-                  strokeLinecap="round"
-                />
-              </svg>
-              <span>{errorMessage}</span>
+              {errorMessage}
             </div>
           )}
 
           {successMessage && (
-            <p
+            <div
               role="status"
-              className="rounded-lg border border-green-500/30 bg-green-500/10 p-3 text-sm text-green-400"
+              className="rounded-lg border border-green-500/30 bg-green-500/10 p-4 text-sm text-green-400"
             >
               {successMessage}
-            </p>
+            </div>
           )}
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-5 py-3 font-semibold text-white transition hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:cursor-not-allowed disabled:opacity-60"
+            className={buttonClass}
           >
-            {isSubmitting
-              ? mode === "signup"
-                ? "Creating account..."
-                : "Signing in..."
-              : mode === "signup"
-                ? "Create Account"
-                : "Sign In"}
+            {isSubmitting ? (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
+                />
+
+                {mode === "signup"
+                  ? "Creating account..."
+                  : "Signing in..."}
+              </>
+            ) : mode === "signup" ? (
+              "Create Account"
+            ) : (
+              "Sign In"
+            )}
           </button>
         </form>
       </section>
