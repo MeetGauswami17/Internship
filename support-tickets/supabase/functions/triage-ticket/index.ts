@@ -12,10 +12,19 @@ const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const CATEGORIES = ["billing", "technical", "account", "other"];
 const PRIORITIES = ["low", "medium", "high", "urgent"];
 
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const FALLBACK = {
   category: "other",
   priority: "medium",
   reasoning: "AI triage is pending. Safe default values have been applied.",
+};
+
+type TriageResult = {
+  category: string;
+  priority: string;
+  reasoning: string;
 };
 
 function jsonResponse(
@@ -72,12 +81,18 @@ Return ONLY valid JSON in this exact structure:
 `;
 }
 
-function parseTriage(text: string) {
+function parseTriage(text: string): {
+  valid: boolean;
+  triage: TriageResult;
+} {
   try {
     const parsed = JSON.parse(text);
 
-    const validCategory = CATEGORIES.includes(parsed.category);
-    const validPriority = PRIORITIES.includes(parsed.priority);
+    const validCategory =
+      CATEGORIES.includes(parsed.category);
+
+    const validPriority =
+      PRIORITIES.includes(parsed.priority);
 
     const validReasoning =
       typeof parsed.reasoning === "string" &&
@@ -101,36 +116,10 @@ function parseTriage(text: string) {
   }
 }
 
-async function saveFallbackAndLog(ticketId: string) {
-  const { error: updateError } = await supabase
-    .from("tickets")
-    .update({
-      category: FALLBACK.category,
-      priority: FALLBACK.priority,
-    })
-    .eq("id", ticketId);
-
-  if (updateError) throw updateError;
-
-  const { error: logError } = await supabase
-    .from("ai_logs")
-    .insert({
-      ticket_id: ticketId,
-      ai_category: FALLBACK.category,
-      ai_priority: FALLBACK.priority,
-      ai_reasoning: FALLBACK.reasoning,
-    });
-
-  if (logError) throw logError;
-}
-
-async function saveSuccessfulTriage(
+// Save the ticket decision and reuse its latest AI log on retries.
+async function saveTriageAndLog(
   ticketId: string,
-  triage: {
-    category: string;
-    priority: string;
-    reasoning: string;
-  },
+  triage: TriageResult,
 ) {
   const { error: updateError } = await supabase
     .from("tickets")
@@ -142,16 +131,39 @@ async function saveSuccessfulTriage(
 
   if (updateError) throw updateError;
 
-  const { error: logError } = await supabase
+  const { data: existingLog, error: findError } = await supabase
     .from("ai_logs")
-    .insert({
-      ticket_id: ticketId,
-      ai_category: triage.category,
-      ai_priority: triage.priority,
-      ai_reasoning: triage.reasoning,
-    });
+    .select("id")
+    .eq("ticket_id", ticketId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
-  if (logError) throw logError;
+  if (findError) throw findError;
+
+  if (existingLog) {
+    const { error: logUpdateError } = await supabase
+      .from("ai_logs")
+      .update({
+        ai_category: triage.category,
+        ai_priority: triage.priority,
+        ai_reasoning: triage.reasoning,
+      })
+      .eq("id", existingLog.id);
+
+    if (logUpdateError) throw logUpdateError;
+  } else {
+    const { error: logInsertError } = await supabase
+      .from("ai_logs")
+      .insert({
+        ticket_id: ticketId,
+        ai_category: triage.category,
+        ai_priority: triage.priority,
+        ai_reasoning: triage.reasoning,
+      });
+
+    if (logInsertError) throw logInsertError;
+  }
 }
 
 export default {
@@ -161,22 +173,41 @@ export default {
     }
 
     if (req.method !== "POST") {
-      return jsonResponse({ error: "Method not allowed" }, 405);
+      return jsonResponse(
+        { error: "Method not allowed" },
+        405,
+      );
     }
 
     let ticketId: string;
 
     try {
       const body = await req.json();
-      ticketId = body?.ticketId;
 
-      if (typeof ticketId !== "string" || !ticketId.trim()) {
-        return jsonResponse({
-          error: "ticketId is required",
-        }, 400);
+      if (
+        typeof body?.ticketId !== "string" ||
+        !body.ticketId.trim()
+      ) {
+        return jsonResponse(
+          { error: "ticketId is required" },
+          400,
+        );
+      }
+
+      ticketId = body.ticketId.trim();
+
+      // Reject malformed UUIDs before querying the database.
+      if (!UUID_REGEX.test(ticketId)) {
+        return jsonResponse(
+          { error: "Invalid ticket ID format" },
+          400,
+        );
       }
     } catch {
-      return jsonResponse({ error: "Invalid JSON request body" }, 400);
+      return jsonResponse(
+        { error: "Invalid JSON request body" },
+        400,
+      );
     }
 
     try {
@@ -190,14 +221,17 @@ export default {
       if (ticketError) throw ticketError;
 
       if (!ticket) {
-        return jsonResponse({ error: "Ticket not found" }, 404);
+        return jsonResponse(
+          { error: "Ticket not found" },
+          404,
+        );
       }
 
       // Step 2: Check Gemini configuration.
       const geminiKey = Deno.env.get("GEMINI_API_KEY");
 
       if (!geminiKey) {
-        await saveFallbackAndLog(ticketId);
+        await saveTriageAndLog(ticketId, FALLBACK);
 
         return jsonResponse({
           ok: false,
@@ -241,7 +275,7 @@ export default {
       } catch (error) {
         console.error("Gemini request failed:", error);
 
-        await saveFallbackAndLog(ticketId);
+        await saveTriageAndLog(ticketId, FALLBACK);
 
         return jsonResponse({
           ok: false,
@@ -253,7 +287,7 @@ export default {
       if (!response.ok) {
         console.error("Gemini API error:", response.status);
 
-        await saveFallbackAndLog(ticketId);
+        await saveTriageAndLog(ticketId, FALLBACK);
 
         return jsonResponse({
           ok: false,
@@ -268,7 +302,7 @@ export default {
       try {
         payload = await response.json();
       } catch {
-        await saveFallbackAndLog(ticketId);
+        await saveTriageAndLog(ticketId, FALLBACK);
 
         return jsonResponse({
           ok: false,
@@ -278,14 +312,14 @@ export default {
       }
 
       const text =
-        payload.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+        payload?.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
 
       const result = parseTriage(text);
 
       if (!result.valid) {
         console.error("Invalid Gemini triage output");
 
-        await saveFallbackAndLog(ticketId);
+        await saveTriageAndLog(ticketId, FALLBACK);
 
         return jsonResponse({
           ok: false,
@@ -294,10 +328,10 @@ export default {
         }, 502);
       }
 
-      // Step 5: Save the actual AI decision and log.
-      await saveSuccessfulTriage(ticketId, result.triage);
+      // Step 5: Save the AI decision and log.
+      await saveTriageAndLog(ticketId, result.triage);
 
-      // Step 6: Return the real decision.
+      // Step 6: Return the actual decision.
       return jsonResponse({
         ok: true,
         triageFailed: false,
