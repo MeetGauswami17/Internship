@@ -88,7 +88,12 @@ An agent or developer can manually retry AI triage using the deployed Supabase E
 **Command:**
 
 ```cmd
-curl.exe -i -X POST "https://sgbsusviqyxqwdexvsbd.supabase.co/functions/v1/triage-ticket" -H "Content-Type: application/json" -H "apikey: YOUR_SUPABASE_PUBLISHABLE_KEY" -d "{\"ticketId\":\"YOUR_TICKET_ID\"}"
+
+curl.exe -i -X POST "https://sgbsusviqyxqwdexvsbd.supabase.co/functions/v1/triage-ticket" ^
+  -H "Content-Type: application/json" ^
+  -H "apikey: sb_publishable_40A5OTP6zbNvNIWL-q8leA_WoEvTZHk" ^
+  -H "Authorization: Bearer sb_publishable_40A5OTP6zbNvNIWL-q8leA_WoEvTZHk" ^
+  -d "{\"ticketId\":\"0cea3be7-4f5d-4577-b121-27d69fb873b1\"}"
 ```
 
 Replace the placeholders with the actual Supabase publishable key and ticket UUID.

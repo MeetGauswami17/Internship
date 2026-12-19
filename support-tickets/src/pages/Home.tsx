@@ -1,4 +1,3 @@
-
 import { useRef, useState } from "react";
 import type { FormEvent } from "react";
 import supabase from "../lib/supabaseClient";
@@ -126,6 +125,7 @@ function Home() {
         setSubmitError(
           "We couldn't confirm your ticket. Please try again."
         );
+
         return;
       }
 
@@ -152,7 +152,11 @@ function Home() {
             .single();
 
         if (fetchError || !updatedTicket) {
-          console.error("Could not fetch triage decision:", fetchError);
+          console.error(
+            "Could not fetch triage decision:",
+            fetchError
+          );
+
           triageFailed = true;
         } else {
           category = updatedTicket.category;
@@ -219,9 +223,20 @@ function Home() {
           </p>
 
           {submitted.triageFailed ? (
-            <p className="mt-4 text-sm leading-6 text-slate-400">
-              Your ticket is saved. Our AI will finish reviewing it shortly.
-            </p>
+            <div
+              role="status"
+              className="mt-5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4"
+            >
+              <p className="font-semibold text-amber-400">
+                AI triage pending
+              </p>
+
+              <p className="mt-2 text-sm leading-6 text-slate-300">
+                Your ticket has been saved successfully, but AI
+                triage could not be completed. Your ticket is
+                available for the support team to review.
+              </p>
+            </div>
           ) : (
             <div className="mt-5 rounded-lg border border-slate-700 bg-slate-800 p-4">
               <p className="text-sm text-slate-300">
@@ -290,7 +305,9 @@ function Home() {
                   id="customer-name"
                   type="text"
                   value={form.name}
-                  onChange={(e) => setField("name", e.target.value)}
+                  onChange={(e) =>
+                    setField("name", e.target.value)
+                  }
                   placeholder="Enter your name"
                   autoComplete="name"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
@@ -316,7 +333,9 @@ function Home() {
                   id="customer-email"
                   type="email"
                   value={form.email}
-                  onChange={(e) => setField("email", e.target.value)}
+                  onChange={(e) =>
+                    setField("email", e.target.value)
+                  }
                   placeholder="Enter your email"
                   autoComplete="email"
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
@@ -343,7 +362,9 @@ function Home() {
                 id="ticket-subject"
                 type="text"
                 value={form.subject}
-                onChange={(e) => setField("subject", e.target.value)}
+                onChange={(e) =>
+                  setField("subject", e.target.value)
+                }
                 placeholder="What do you need help with?"
                 className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
                 aria-invalid={Boolean(errors.subject)}
@@ -368,7 +389,9 @@ function Home() {
                 id="ticket-description"
                 rows={6}
                 value={form.description}
-                onChange={(e) => setField("description", e.target.value)}
+                onChange={(e) =>
+                  setField("description", e.target.value)
+                }
                 placeholder="Describe your issue in detail..."
                 className="w-full resize-y rounded-lg border border-slate-700 bg-slate-800 px-4 py-3 text-white outline-none focus:ring-2 focus:ring-indigo-500"
                 aria-invalid={Boolean(errors.description)}
