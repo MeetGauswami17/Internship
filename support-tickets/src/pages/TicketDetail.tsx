@@ -110,30 +110,33 @@ function TicketDetail() {
     setNotFound(false);
   }, [id]);
 
-  const loadComments = useCallback(async () => {
-    if (!id) {
-      setCommentsError("Ticket ID is missing.");
-      setCommentsLoading(false);
-      return;
-    }
-
-    setCommentsLoading(true);
-    setCommentsError("");
-
-    const { data, error: fetchError } = await supabase
-      .from("ticket_comments")
-      .select("*, agents(name)")
-      .eq("ticket_id", id)
-      .order("created_at", { ascending: true });
-
-    if (fetchError) {
-      setCommentsError(fetchError.message);
-    } else {
-      setComments((data ?? []) as unknown as CommentWithAgent[]);
-    }
-
+ 
+const loadComments = useCallback(async () => {
+  if (!id) {
+    setCommentsError("Ticket ID is missing.");
     setCommentsLoading(false);
-  }, [id]);
+    return;
+  }
+
+  setCommentsLoading(true);
+  setCommentsError("");
+
+  const { data, error: fetchError } = await supabase
+    .from("ticket_comments")
+    .select("*, agents(name)")
+    .eq("ticket_id", id)
+    .order("created_at", { ascending: true })
+    .returns<CommentWithAgent[]>();
+
+  if (fetchError) {
+    setCommentsError(fetchError.message);
+  } else {
+    setComments(data ?? []);
+  }
+
+  setCommentsLoading(false);
+}, [id]);
+
 
   useEffect(() => {
     async function loadTicket() {
