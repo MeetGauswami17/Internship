@@ -1,7 +1,8 @@
 
 import { useState } from "react";
 import supabase from "../../lib/supabaseClient";
-import type { Agent, TicketComment } from "../../types/database";
+import { useAuth } from "../../context/AuthContext";
+import type { TicketComment } from "../../types/database";
 
 export type CommentWithAgent = TicketComment & {
   agents: { name: string } | null;
@@ -10,13 +11,12 @@ export type CommentWithAgent = TicketComment & {
 interface CommentThreadProps {
   ticketId: string;
   comments: CommentWithAgent[];
-  agent: Agent | null;
   loading: boolean;
   error: string;
   onCommentAdded: () => Promise<void>;
 }
 
-function getInitials(name: string) {
+function getInitials(name: string): string {
   return name
     .trim()
     .split(/\s+/)
@@ -25,28 +25,33 @@ function getInitials(name: string) {
     .join("");
 }
 
-function CommentThread({
+export default function CommentThread({
   ticketId,
   comments,
-  agent,
   loading,
   error,
   onCommentAdded,
 }: CommentThreadProps) {
+  const { agent } = useAuth();
+
   const [draft, setDraft] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState("");
 
-  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  async function handleSubmit(
+    event: React.FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
 
     const trimmedComment = draft.trim();
 
+    // Reject empty and whitespace-only comments.
     if (!trimmedComment) {
       setSubmitError("Please enter a comment before submitting.");
       return;
     }
 
+    // Require a signed-in agent and prevent duplicate submissions.
     if (!agent || isSubmitting) {
       return;
     }
@@ -54,28 +59,27 @@ function CommentThread({
     setIsSubmitting(true);
     setSubmitError("");
 
-    const { error: insertError } = await supabase
-      .from("ticket_comments")
-      .insert({
-        ticket_id: ticketId,
-        agent_id: agent.id,
-        comment: trimmedComment,
-      });
-
-    if (insertError) {
-      setSubmitError(insertError.message);
-      setIsSubmitting(false);
-      return;
-    }
-
-    setDraft("");
-
     try {
+      const { error: insertError } = await supabase
+        .from("ticket_comments")
+        .insert({
+          ticket_id: ticketId,
+          agent_id: agent.id,
+          comment: trimmedComment,
+        });
+
+      if (insertError) {
+        setSubmitError(insertError.message);
+        return;
+      }
+
+      // Clear the draft only after the database insert succeeds.
+      setDraft("");
+
+      // Refresh comments using the shared loader from TicketDetail.
       await onCommentAdded();
     } catch {
-      setSubmitError(
-        "Comment was added, but the thread could not be refreshed."
-      );
+      setSubmitError("Failed to add comment. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -87,6 +91,7 @@ function CommentThread({
         <h2 className="text-lg font-semibold text-white">
           Comments
         </h2>
+
         <p className="mt-1 text-xs text-slate-400">
           Ticket conversation and agent updates
         </p>
@@ -111,7 +116,10 @@ function CommentThread({
               comment.agents?.name ?? "Customer note";
 
             return (
-              <article key={comment.id} className="flex gap-3">
+              <article
+                key={comment.id}
+                className="flex gap-3"
+              >
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-700 text-xs font-semibold text-slate-200">
                   {comment.agents
                     ? getInitials(authorName)
@@ -123,8 +131,11 @@ function CommentThread({
                     <p className="text-sm font-semibold text-slate-200">
                       {authorName}
                     </p>
+
                     <p className="text-xs text-slate-500">
-                      {new Date(comment.created_at).toLocaleString()}
+                      {new Date(
+                        comment.created_at
+                      ).toLocaleString()}
                     </p>
                   </div>
 
@@ -159,12 +170,15 @@ function CommentThread({
             }}
             rows={4}
             placeholder="Write a professional ticket update..."
-            className="w-full resize-y rounded-lg border border-slate-700 bg-slate-800 p-3 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
             disabled={isSubmitting}
+            className="w-full resize-y rounded-lg border border-slate-700 bg-slate-800 p-3 text-sm text-white placeholder:text-slate-500 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
           />
 
           {submitError && (
-            <p role="alert" className="mt-2 text-sm text-red-300">
+            <p
+              role="alert"
+              className="mt-2 text-sm text-red-400"
+            >
               {submitError}
             </p>
           )}
@@ -172,7 +186,7 @@ function CommentThread({
           <div className="mt-3 flex justify-end">
             <button
               type="submit"
-              disabled={isSubmitting || !draft.trim()}
+              disabled={isSubmitting}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               {isSubmitting ? "Adding..." : "Add comment"}
@@ -183,5 +197,3 @@ function CommentThread({
     </section>
   );
 }
-
-export default CommentThread;
