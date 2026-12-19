@@ -1,9 +1,10 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import supabase from "../lib/supabaseClient";
-import type { Ticket } from "../types/database";
+import type { AiLog, Ticket } from "../types/database";
 import PageHeader from "../components/ui/PageHeader";
+import AiReasoningPanel from "../components/tickets/AiReasoningPanel";
 import {
   CATEGORY_COLORS,
   PRIORITY_COLORS,
@@ -55,42 +56,103 @@ function TicketDetail() {
   const { id } = useParams<{ id: string }>();
 
   const [ticket, setTicket] = useState<Ticket | null>(null);
+  const [aiLogs, setAiLogs] = useState<AiLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [triageError, setTriageError] = useState("");
+  const [isRunningTriage, setIsRunningTriage] = useState(false);
   const [notFound, setNotFound] = useState(false);
+
+  const fetchTicketAndLogs = useCallback(async () => {
+    if (!id) {
+      throw new Error("Ticket ID is missing.");
+    }
+
+    const [ticketResult, logsResult] = await Promise.all([
+      supabase
+        .from("tickets")
+        .select("*")
+        .eq("id", id)
+        .maybeSingle(),
+
+      supabase
+        .from("ai_logs")
+        .select("*")
+        .eq("ticket_id", id)
+        .order("created_at", { ascending: false }),
+    ]);
+
+    if (ticketResult.error) {
+      throw new Error(ticketResult.error.message);
+    }
+
+    if (logsResult.error) {
+      throw new Error(logsResult.error.message);
+    }
+
+    if (!ticketResult.data) {
+      setTicket(null);
+      setAiLogs([]);
+      setNotFound(true);
+      return;
+    }
+
+    setTicket(ticketResult.data as Ticket);
+    setAiLogs((logsResult.data ?? []) as AiLog[]);
+    setNotFound(false);
+  }, [id]);
 
   useEffect(() => {
     async function loadTicket() {
-      if (!id) {
-        setError("Ticket ID is missing.");
-        setLoading(false);
-        return;
-      }
-
       setLoading(true);
       setError("");
       setNotFound(false);
       setTicket(null);
+      setAiLogs([]);
 
-      const { data, error: fetchError } = await supabase
-        .from("tickets")
-        .select("*")
-        .eq("id", id)
-        .maybeSingle();
-
-      if (fetchError) {
-        setError(fetchError.message);
-      } else if (data) {
-        setTicket(data as Ticket);
-      } else {
-        setNotFound(true);
+      try {
+        await fetchTicketAndLogs();
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Unable to load ticket."
+        );
+      } finally {
+        setLoading(false);
       }
-
-      setLoading(false);
     }
 
     loadTicket();
-  }, [id]);
+  }, [fetchTicketAndLogs]);
+
+  async function runTriage() {
+    if (!id || isRunningTriage) {
+      return;
+    }
+
+    setIsRunningTriage(true);
+    setTriageError("");
+
+    try {
+      const { error: invokeError } =
+        await supabase.functions.invoke("triage-ticket", {
+          body: { ticketId: id },
+        });
+
+      if (invokeError) {
+        throw invokeError;
+      }
+
+      await fetchTicketAndLogs();
+    } catch (err) {
+      setTriageError(
+        err instanceof Error
+          ? err.message
+          : "Unable to run AI triage. Please try again."
+      );
+    } finally {
+      setIsRunningTriage(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -99,7 +161,6 @@ function TicketDetail() {
         subtitle="View individual customer support tickets."
       />
 
-      {/* Back link */}
       <Link
         to="/dashboard"
         className="inline-flex items-center gap-2 text-sm font-medium text-blue-400 transition-colors hover:text-blue-300"
@@ -108,7 +169,6 @@ function TicketDetail() {
         Back to Dashboard
       </Link>
 
-      {/* Loading state */}
       {loading && (
         <div className="flex flex-col items-center justify-center rounded-xl border border-slate-700 bg-slate-900 p-12">
           <div
@@ -122,7 +182,6 @@ function TicketDetail() {
         </div>
       )}
 
-      {/* Error state */}
       {!loading && error && (
         <div
           role="alert"
@@ -131,9 +190,7 @@ function TicketDetail() {
           <h2 className="font-semibold text-red-300">
             Unable to load ticket
           </h2>
-          <p className="mt-2 text-sm text-red-200">
-            {error}
-          </p>
+          <p className="mt-2 text-sm text-red-200">{error}</p>
           <Link
             to="/dashboard"
             className="mt-4 inline-block text-sm font-medium text-blue-400 hover:text-blue-300"
@@ -143,7 +200,6 @@ function TicketDetail() {
         </div>
       )}
 
-      {/* Not found state */}
       {!loading && !error && notFound && (
         <div className="rounded-xl border border-slate-700 bg-slate-900 p-8 text-center">
           <h2 className="text-lg font-semibold text-white">
@@ -161,7 +217,6 @@ function TicketDetail() {
         </div>
       )}
 
-      {/* Ticket details */}
       {!loading && !error && !notFound && ticket && (
         <div className="space-y-6">
           {/* Ticket header */}
@@ -207,6 +262,14 @@ function TicketDetail() {
               </div>
             </div>
           </section>
+
+          {/* AI reasoning panel */}
+          <AiReasoningPanel
+            logs={aiLogs}
+            isRunning={isRunningTriage}
+            error={triageError}
+            onRerun={runTriage}
+          />
 
           {/* Customer information */}
           <section className="rounded-xl border border-slate-700 bg-slate-900 p-6">
@@ -254,13 +317,6 @@ function TicketDetail() {
                 {ticket.description}
               </p>
             </div>
-          </section>
-
-          {/* Reserved for the next task */}
-          <section className="rounded-xl border border-dashed border-slate-700 bg-slate-900/50 p-6">
-            <p className="text-center text-sm text-slate-500">
-              Additional ticket details will appear here.
-            </p>
           </section>
         </div>
       )}
